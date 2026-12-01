@@ -1,9 +1,11 @@
 import { useEffect } from "react";
+import { SEEK_STEP } from "../rewind/player.js";
 
 export function useKeyboardControls({
   onPlayPause,
   onMuteToggle,
   onFullscreenToggle,
+  onSeekBy,
   container,
   showControls,
 }) {
@@ -30,6 +32,15 @@ export function useKeyboardControls({
           showControls();
           onFullscreenToggle();
           break;
+        case "arrowleft":
+        case "arrowright":
+          // Leave modified arrows (e.g. Alt+Left for history) to the browser.
+          if (!onSeekBy || event.altKey || event.ctrlKey || event.metaKey)
+            break;
+          event.preventDefault();
+          showControls();
+          onSeekBy(key === "arrowleft" ? -SEEK_STEP : SEEK_STEP);
+          break;
         default:
           break;
       }
@@ -41,5 +52,12 @@ export function useKeyboardControls({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [container, onPlayPause, onMuteToggle, onFullscreenToggle, showControls]);
+  }, [
+    container,
+    onPlayPause,
+    onMuteToggle,
+    onFullscreenToggle,
+    onSeekBy,
+    showControls,
+  ]);
 }
