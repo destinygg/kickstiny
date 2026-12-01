@@ -1,5 +1,6 @@
 @use "~@destinygg/libstiny" as dgg;
 @use "@destinygg/libstiny/lib/utils/transitions" as transitions;
+@use "../../components/Tooltip.scss" as tooltip;
 
 .controls-bar {
   display: flex;
@@ -62,6 +63,23 @@
   }
 }
 
+// A timestamp tooltip above the seek bar, pointing down at a spot on it.
+@mixin time-bubble {
+  @include tooltip.surface;
+  position: absolute;
+  bottom: calc(100% + 0.75rem);
+  transform: translateX(-50%);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+
+  &::after {
+    @include tooltip.arrow-down;
+    left: calc(50% + var(--arrow-offset, 0px));
+    transform: translateX(-50%);
+  }
+}
+
 .rewind-controls {
   display: flex;
   align-items: center;
@@ -82,6 +100,10 @@
 
   &__preview {
     display: none;
+  }
+
+  &__hover {
+    @include time-bubble;
   }
 
   &__error {
@@ -116,29 +138,14 @@
     }
   }
 
+  // The thumb carries its own bubble while dragging here; don't show two.
+  .rewind-controls__slider--dragging .rewind-controls__hover {
+    display: none;
+  }
+
   .rewind-controls__preview {
     display: block;
-    position: absolute;
-    bottom: calc(100% + 0.75rem);
+    @include time-bubble;
     left: 50%;
-    transform: translateX(-50%);
-    padding: 0.25rem 0.5rem;
-    border: 1px solid dgg.$semantic-border-default;
-    border-radius: dgg.$semantic-radii-small;
-    background: dgg.$semantic-background-surface;
-    color: dgg.$semantic-foreground-default;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    pointer-events: none;
-
-    &::after {
-      content: "";
-      position: absolute;
-      top: 100%;
-      left: 50%;
-      transform: translateX(-50%);
-      border: 0.375rem solid transparent;
-      border-top-color: dgg.$semantic-background-surface;
-    }
   }
 }

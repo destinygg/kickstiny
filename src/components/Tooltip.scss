@@ -1,6 +1,7 @@
 @use "~@destinygg/libstiny" as dgg;
 
-.tooltip {
+// Shared with tooltips positioned by hand, such as the seek bar's timestamp.
+@mixin surface {
   background-color: dgg.$palette-neutral-12;
   color: dgg.$palette-neutral-1;
   font: dgg.$body-100-semi-bold;
@@ -8,6 +9,19 @@
   padding-block: dgg.$space-1;
   border-radius: dgg.$semantic-radii-x-small;
   z-index: 1000;
+}
+
+// Matches Radix's default 10×5 arrow, pointing down from the bottom edge.
+@mixin arrow-down {
+  content: "";
+  position: absolute;
+  top: 100%;
+  border-inline: 5px solid transparent;
+  border-top: 5px solid dgg.$palette-neutral-12;
+}
+
+.tooltip {
+  @include surface;
 
   &__arrow {
     fill: dgg.$palette-neutral-12;
