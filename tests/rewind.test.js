@@ -305,11 +305,31 @@ test("catch-up waits for seeks and active playback with a known duration", () =>
   core.state = "Buffering";
   player.checkCatchUp();
   core.state = "Playing";
+  // Without a known duration, the timeline's estimated end stands in for it.
   for (const duration of [Infinity, 2 ** 30, NaN, 0]) {
     core.duration = duration;
-    player.checkCatchUp();
+    player.checkCatchUp(400);
   }
   player.dispose();
+});
+
+test("without a known duration, catching up to the estimated end returns live", () => {
+  const core = fakeCore();
+  let live = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => live++,
+    () => {},
+  );
+  player.seek(60, 300);
+  core.seeking = false;
+  core.position = 297;
+  player.checkCatchUp(300);
+  assert.equal(live, 0);
+  core.position = 298;
+  player.checkCatchUp(300);
+  assert.equal(live, 1);
 });
 
 test("recording errors are reported only during replay", () => {
@@ -385,7 +405,7 @@ test("recording discovery reports failed HTTP requests", async (t) => {
 const snap = (value, max) =>
   Math.min(max, Math.max(0, Math.round(value / SEEK_STEP) * SEEK_STEP));
 
-test("one arrow-key step back from live leaves the live edge", () => {
+test("one snapped step back from live leaves the live edge", () => {
   for (const end of [600, 600.4, 602, 602.4, 602.6, 7203.9, 7204.99]) {
     const core = fakeCore();
     const player = createRewindPlayer(core, "recording", assert.fail, () => {});
@@ -413,4 +433,154 @@ test("dragging to the far right returns live whatever the timeline end", () => {
     assert.equal(player.seek(snap(max, max), end), false, `end ${end}`);
     assert.equal(wentLive, 1, `end ${end}`);
   }
+});
+
+test("dragging to the far right returns live after the recording grew", () => {
+  const core = fakeCore();
+  core.duration = 600;
+  let live = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => live++,
+    () => {},
+  );
+  player.seek(100, 600);
+  // The timeline was drawn at the last tick; a segment has arrived since.
+  core.duration = 606;
+  assert.equal(player.seek(timelineMax(600), 600), false);
+  assert.equal(live, 1);
+});
+
+test("a seek aimed past the recording's real end steps back instead of returning live", () => {
+  const core = fakeCore();
+  const player = createRewindPlayer(core, "recording", assert.fail, () => {});
+  // From live, the end is an estimate; the recording turns out to be shorter.
+  assert.equal(player.seek(995, 1000), true);
+  core.seeking = false;
+  core.duration = 970;
+  core.position = 970;
+  player.checkCatchUp(1000);
+  assert.deepEqual(core.calls.slice(-2), [["seek", 970 - SEEK_STEP], ["play"]]);
+
+  core.seeking = false;
+  core.position = 965;
+  player.checkCatchUp(1000);
+  assert.equal(player.rewound, true);
+  player.dispose();
+});
+
+test("a seek inside the recording is left alone once its duration is known", () => {
+  const core = fakeCore();
+  const player = createRewindPlayer(core, "recording", assert.fail, () => {});
+  player.seek(900, 1000);
+  core.seeking = false;
+  core.duration = 970;
+  core.position = 900;
+  const calls = core.calls.length;
+  player.checkCatchUp(1000);
+  assert.equal(core.calls.length, calls);
+  player.dispose();
+});
+
+// Plays the recording for `seconds` checks, moving `rate` seconds per check.
+function play(player, core, seconds, rate, fallbackEnd) {
+  for (let i = 0; i < seconds; i++) {
+    core.position += rate;
+    player.checkCatchUp(fallbackEnd);
+  }
+}
+
+test("stalling near the end of the recording counts as caught up", () => {
+  const core = fakeCore();
+  core.duration = 1000;
+  let live = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => live++,
+    () => {},
+  );
+  player.seek(950, 1000);
+  core.seeking = false;
+  core.position = 950;
+  // Catching up at 2× until the player stops short of the end.
+  play(player, core, 20, 2, 1000);
+  assert.equal(core.position, 990);
+  core.state = "Buffering";
+  play(player, core, 4, 0, 1000);
+  assert.equal(live, 0);
+  play(player, core, 1, 0, 1000);
+  assert.equal(live, 1);
+});
+
+test("stalls far from the end, or just after a seek, do not return live", () => {
+  const core = fakeCore();
+  core.duration = 1000;
+  const player = createRewindPlayer(core, "recording", assert.fail, () => {});
+  player.seek(100, 1000);
+  core.seeking = false;
+  core.position = 100;
+  core.state = "Buffering";
+  play(player, core, 30, 0, 1000);
+
+  // A seek near the end may take a while to load.
+  player.seek(990, 1000);
+  core.seeking = false;
+  core.position = 990;
+  play(player, core, 10, 0, 1000);
+  assert.equal(player.rewound, true);
+  player.dispose();
+});
+
+test("Ended listeners Kick adds during replay are held back, then restored once", () => {
+  const core = fakeCore();
+  const emitter = core.emitter.emitter;
+  let offline = 0;
+  const original = () => offline++;
+  emitter.on("Ended", original);
+  let live = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => live++,
+    () => {},
+  );
+  player.seek(60, 300);
+  // Kick re-subscribes after the recording loads, with a new and the old one.
+  const resubscribed = () => offline++;
+  emitter.on("Ended", resubscribed);
+  emitter.on("Ended", original);
+  core.seeking = false;
+  player.checkCatchUp(300);
+  emitter.emit("Ended");
+  assert.equal(live, 1);
+  assert.equal(offline, 0);
+
+  player.dispose();
+  assert.deepEqual(emitter.rawListeners("Ended"), [original, resubscribed]);
+});
+
+test("a failure to reset the speed still returns live, once", () => {
+  const core = fakeCore();
+  let reloads = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => reloads++,
+    () => {},
+  );
+  player.seek(60, 300);
+  core.setPlaybackRate = () => {
+    throw new Error("player error");
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    player.goLive();
+    player.goLive();
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(reloads, 1);
 });
