@@ -1,9 +1,20 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 
+// Whether focus arrived by keyboard, judged when it arrives: browsers also
+// start showing a mouse-focused control's focus ring once any key is pressed.
+function isKeyboardFocus(element) {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
 export function useControlsVisibility(containerRef, controlsBarRef) {
   const [isHovered, setIsHovered] = useState(false);
   const [isHoveringControls, setIsHoveringControls] = useState(false);
   const [isInactive, setIsInactive] = useState(false);
+  const [hasKeyboardFocus, setHasKeyboardFocus] = useState(false);
   const inactivityTimeoutRef = useRef(null);
   const isHoveredRef = useRef(false);
   const isHoveringControlsRef = useRef(false);
@@ -97,12 +108,26 @@ export function useControlsVisibility(containerRef, controlsBarRef) {
       startInactivityTimer();
     };
 
+    // Keep the bar shown while it holds keyboard focus, but not for focus a
+    // click left behind, which would otherwise pin it after any shortcut.
+    const handleControlsFocusIn = (event) => {
+      setHasKeyboardFocus(isKeyboardFocus(event.target));
+    };
+
+    const handleControlsFocusOut = (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) {
+        setHasKeyboardFocus(false);
+      }
+    };
+
     const controlsBar = controlsBarRef.current;
     controlsBar.addEventListener("mouseenter", handleControlsMouseEnter);
     controlsBar.addEventListener("mouseleave", handleControlsMouseLeave);
     controlsBar.addEventListener("pointerdown", handleControlsPointerDown);
     controlsBar.addEventListener("pointerup", handleControlsPointerUp);
     controlsBar.addEventListener("pointercancel", handleControlsPointerUp);
+    controlsBar.addEventListener("focusin", handleControlsFocusIn);
+    controlsBar.addEventListener("focusout", handleControlsFocusOut);
 
     return () => {
       controlsBar.removeEventListener("mouseenter", handleControlsMouseEnter);
@@ -110,6 +135,8 @@ export function useControlsVisibility(containerRef, controlsBarRef) {
       controlsBar.removeEventListener("pointerdown", handleControlsPointerDown);
       controlsBar.removeEventListener("pointerup", handleControlsPointerUp);
       controlsBar.removeEventListener("pointercancel", handleControlsPointerUp);
+      controlsBar.removeEventListener("focusin", handleControlsFocusIn);
+      controlsBar.removeEventListener("focusout", handleControlsFocusOut);
     };
   }, [startInactivityTimer, clearInactivityTimer]);
 
@@ -160,8 +187,10 @@ export function useControlsVisibility(containerRef, controlsBarRef) {
   }, [clearInactivityTimer, startInactivityTimer]);
 
   // Calculate visibility
-  // Show only when hovering over video AND (hovering over controls OR not inactive)
-  const shouldShow = isHovered && (isHoveringControls || !isInactive);
+  // Show while the bar holds keyboard focus, or when hovering over video AND
+  // (hovering over controls OR not inactive)
+  const shouldShow =
+    hasKeyboardFocus || (isHovered && (isHoveringControls || !isInactive));
 
   // Hide cursor when controls are hidden (hovering over video but inactive)
   useEffect(() => {

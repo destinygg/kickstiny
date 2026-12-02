@@ -305,11 +305,31 @@ test("catch-up waits for seeks and active playback with a known duration", () =>
   core.state = "Buffering";
   player.checkCatchUp();
   core.state = "Playing";
+  // Without a known duration, the timeline's estimated end stands in for it.
   for (const duration of [Infinity, 2 ** 30, NaN, 0]) {
     core.duration = duration;
-    player.checkCatchUp();
+    player.checkCatchUp(400);
   }
   player.dispose();
+});
+
+test("without a known duration, catching up to the estimated end returns live", () => {
+  const core = fakeCore();
+  let live = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => live++,
+    () => {},
+  );
+  player.seek(60, 300);
+  core.seeking = false;
+  core.position = 297;
+  player.checkCatchUp(300);
+  assert.equal(live, 0);
+  core.position = 298;
+  player.checkCatchUp(300);
+  assert.equal(live, 1);
 });
 
 test("recording errors are reported only during replay", () => {
@@ -353,31 +373,79 @@ test("dispose after replay restores listener identities, order, and once semanti
   assert.equal(once, 1);
 });
 
-test("recording discovery selects only the exact live broadcast with a source", async (t) => {
-  const current = { id: 42, is_live: true, source: "current.m3u8" };
-  const ignored = [
-    { id: 41, is_live: true, source: "earlier.m3u8" },
-    { id: 42, is_live: false, source: "finished.m3u8" },
-    { id: 42, is_live: true, source: null },
-  ];
-  let videos = [...ignored, current];
-  const signal = new AbortController().signal;
+// Stands in for Kick's channel info and playback APIs.
+function fakeKick(
+  t,
+  { livestream, dvr = "recording.m3u8", playbackStatus = 200 },
+) {
+  const requests = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url, "https://kick.com/api/v2/channels/lonerbox/videos");
-    assert.equal(options.signal, signal);
-    assert.equal(options.cache, "no-store");
-    return { ok: true, json: async () => videos };
+    requests.push({ url, options });
+    if (url.endsWith("/info"))
+      return { ok: true, json: async () => ({ livestream }) };
+    return {
+      ok: playbackStatus === 200,
+      status: playbackStatus,
+      json: async () => ({ playback_url: { dvr, live: "live.m3u8" } }),
+    };
   });
-  assert.equal(await fetchCurrentRecording("lonerbox", 42, signal), current);
-  videos = ignored;
-  assert.equal(await fetchCurrentRecording("lonerbox", 42, signal), null);
+  return requests;
+}
+
+const broadcast = {
+  id: 42,
+  vod_id: "01a23293-e150-7ea5-aff8-88a9b27281ef",
+  start_time: "2026-12-01 17:08:02",
+};
+
+test("recording discovery asks Kick's playback API for the broadcast's DVR stream", async (t) => {
+  const requests = fakeKick(t, { livestream: broadcast });
+  const signal = new AbortController().signal;
+  assert.deepEqual(await fetchCurrentRecording("lonerbox", 42, signal), {
+    source: "recording.m3u8",
+    start_time: "2026-12-01 17:08:02",
+  });
+  assert.deepEqual(
+    requests.map(({ url }) => url),
+    [
+      "https://kick.com/api/v2/channels/lonerbox/info",
+      "https://web.kick.com/api/v1/stream/01a23293-e150-7ea5-aff8-88a9b27281ef/playback",
+    ],
+  );
+  assert.equal(requests[0].options.cache, "no-store");
+  for (const { options } of requests) assert.equal(options.signal, signal);
+  assert.equal(requests[1].options.method, "POST");
+  assert.deepEqual(JSON.parse(requests[1].options.body), {
+    video_player: { player: {} },
+    video_session: {},
+    user_session: {},
+  });
+});
+
+test("recording discovery finds nothing for another broadcast or without a recording", async (t) => {
+  for (const options of [
+    { livestream: null },
+    { livestream: { ...broadcast, id: 41 } },
+    { livestream: { ...broadcast, vod_id: null } },
+    { livestream: broadcast, dvr: "" },
+  ]) {
+    t.mock.restoreAll();
+    fakeKick(t, options);
+    assert.equal(await fetchCurrentRecording("lonerbox", 42), null);
+  }
 });
 
 test("recording discovery reports failed HTTP requests", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => ({ ok: false, status: 403 }));
+  fakeKick(t, { livestream: broadcast, playbackStatus: 403 });
   await assert.rejects(
     fetchCurrentRecording("lonerbox", 42),
     /Recording request failed: 403/,
+  );
+  t.mock.restoreAll();
+  t.mock.method(globalThis, "fetch", async () => ({ ok: false, status: 503 }));
+  await assert.rejects(
+    fetchCurrentRecording("lonerbox", 42),
+    /Failed to fetch channel info: 503/,
   );
 });
 
@@ -385,7 +453,7 @@ test("recording discovery reports failed HTTP requests", async (t) => {
 const snap = (value, max) =>
   Math.min(max, Math.max(0, Math.round(value / SEEK_STEP) * SEEK_STEP));
 
-test("one arrow-key step back from live leaves the live edge", () => {
+test("one snapped step back from live leaves the live edge", () => {
   for (const end of [600, 600.4, 602, 602.4, 602.6, 7203.9, 7204.99]) {
     const core = fakeCore();
     const player = createRewindPlayer(core, "recording", assert.fail, () => {});
@@ -413,4 +481,104 @@ test("dragging to the far right returns live whatever the timeline end", () => {
     assert.equal(player.seek(snap(max, max), end), false, `end ${end}`);
     assert.equal(wentLive, 1, `end ${end}`);
   }
+});
+
+test("dragging to the far right returns live after the recording grew", () => {
+  const core = fakeCore();
+  core.duration = 600;
+  let live = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => live++,
+    () => {},
+  );
+  player.seek(100, 600);
+  // The timeline was drawn at the last tick; a segment has arrived since.
+  core.duration = 606;
+  assert.equal(player.seek(timelineMax(600), 600), false);
+  assert.equal(live, 1);
+});
+
+test("a seek aimed past the recording's real end steps back instead of returning live", () => {
+  const core = fakeCore();
+  const player = createRewindPlayer(core, "recording", assert.fail, () => {});
+  // From live, the end is an estimate; the recording turns out to be shorter.
+  assert.equal(player.seek(995, 1000), true);
+  core.seeking = false;
+  core.duration = 970;
+  core.position = 970;
+  player.checkCatchUp(1000);
+  assert.deepEqual(core.calls.slice(-2), [["seek", 970 - SEEK_STEP], ["play"]]);
+
+  core.seeking = false;
+  core.position = 965;
+  player.checkCatchUp(1000);
+  assert.equal(player.rewound, true);
+  player.dispose();
+});
+
+test("a seek inside the recording is left alone once its duration is known", () => {
+  const core = fakeCore();
+  const player = createRewindPlayer(core, "recording", assert.fail, () => {});
+  player.seek(900, 1000);
+  core.seeking = false;
+  core.duration = 970;
+  core.position = 900;
+  const calls = core.calls.length;
+  player.checkCatchUp(1000);
+  assert.equal(core.calls.length, calls);
+  player.dispose();
+});
+
+test("Ended listeners Kick adds during replay are held back, then restored once", () => {
+  const core = fakeCore();
+  const emitter = core.emitter.emitter;
+  let offline = 0;
+  const original = () => offline++;
+  emitter.on("Ended", original);
+  let live = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => live++,
+    () => {},
+  );
+  player.seek(60, 300);
+  // Kick re-subscribes after the recording loads, with a new and the old one.
+  const resubscribed = () => offline++;
+  emitter.on("Ended", resubscribed);
+  emitter.on("Ended", original);
+  core.seeking = false;
+  player.checkCatchUp(300);
+  emitter.emit("Ended");
+  assert.equal(live, 1);
+  assert.equal(offline, 0);
+
+  player.dispose();
+  assert.deepEqual(emitter.rawListeners("Ended"), [original, resubscribed]);
+});
+
+test("a failure to reset the speed still returns live, once", () => {
+  const core = fakeCore();
+  let reloads = 0;
+  const player = createRewindPlayer(
+    core,
+    "recording",
+    () => reloads++,
+    () => {},
+  );
+  player.seek(60, 300);
+  core.setPlaybackRate = () => {
+    throw new Error("player error");
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    player.goLive();
+    player.goLive();
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(reloads, 1);
 });

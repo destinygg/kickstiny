@@ -1,26 +1,48 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchCurrentRecording } from "../../utils/api.js";
-import { extractUsernameFromUrl } from "../../utils/format.js";
+import { extractUsernameFromUrl, parseKickTime } from "../../utils/format.js";
 import { createRewindPlayer, recordingDuration } from "./player.js";
 
 const reloadLive = () => window.location.reload();
+
+const CORE_METHODS = [
+  "addEventListener",
+  "removeEventListener",
+  "getDuration",
+  "getPosition",
+  "getState",
+  "isPaused",
+  "isSeeking",
+  "load",
+  "play",
+  "seekTo",
+  "setPlaybackRate",
+];
+const EMITTER_METHODS = ["rawListeners", "on", "removeListener"];
+
+// If Kick changes its internal player API, leave normal playback untouched.
+function supportsRewind(core) {
+  const emitter = core.emitter?.emitter;
+  return (
+    CORE_METHODS.every((name) => typeof core[name] === "function") &&
+    EMITTER_METHODS.every((name) => typeof emitter?.[name] === "function")
+  );
+}
 
 export function useRewind(core, livestreamId) {
   const playerRef = useRef(null);
   const [timeline, setTimeline] = useState(null);
   const [error, setError] = useState(null);
   const [playbackRate, setPlaybackRate] = useState(1);
+  // A rewind stays on its broadcast until the viewer returns to live, which
+  // reloads the embed. While live, a new or ended broadcast replaces it.
+  const [broadcastId, setBroadcastId] = useState(livestreamId);
+  if (livestreamId !== broadcastId && !timeline?.rewound && !error)
+    setBroadcastId(livestreamId);
 
   useEffect(() => {
     const username = extractUsernameFromUrl(window.location.href);
-    // If Kick changes its internal player API, leave normal playback untouched.
-    if (
-      !username ||
-      !livestreamId ||
-      typeof core.emitter?.emitter?.rawListeners !== "function" ||
-      typeof core.isSeeking !== "function"
-    )
-      return;
+    if (!username || !broadcastId || !supportsRewind(core)) return;
 
     const abort = new AbortController();
     let retry;
@@ -36,7 +58,7 @@ export function useRewind(core, livestreamId) {
       try {
         const recording = await fetchCurrentRecording(
           username,
-          livestreamId,
+          broadcastId,
           abort.signal,
         );
         if (abort.signal.aborted) return;
@@ -45,10 +67,15 @@ export function useRewind(core, livestreamId) {
           return;
         }
 
-        const startedAt = Date.parse(
-          recording.start_time.replace(" ", "T") + "Z",
-        );
-        if (!Number.isFinite(startedAt)) return;
+        const startedAt = parseKickTime(recording.start_time);
+        if (!Number.isFinite(startedAt)) {
+          console.warn(
+            "[Kickstiny] Recording start time not understood",
+            recording.start_time,
+          );
+          scheduleRetry();
+          return;
+        }
         const player = createRewindPlayer(
           core,
           recording.source,
@@ -57,9 +84,9 @@ export function useRewind(core, livestreamId) {
         );
         playerRef.current = player;
         const update = () => {
-          player.checkCatchUp();
           // The recording trails the live feed; Kick also leaves a 30s margin.
           const available = Math.max(0, (Date.now() - startedAt) / 1000 - 30);
+          player.checkCatchUp(available);
           const duration = player.rewound
             ? recordingDuration(core.getDuration())
             : null;
@@ -86,17 +113,27 @@ export function useRewind(core, livestreamId) {
       clearInterval(progress);
       playerRef.current?.dispose();
       playerRef.current = null;
+      setTimeline(null);
+      setError(null);
     };
-  }, [core, livestreamId]);
+  }, [core, broadcastId]);
 
   const seek = (seconds) => {
     if (!timeline) return;
     try {
       if (playerRef.current?.seek(seconds, timeline.end))
-        setTimeline({ ...timeline, position: seconds, rewound: true });
-    } catch {
+        setTimeline({
+          ...timeline,
+          position: Math.max(0, Math.min(seconds, timeline.end)),
+          rewound: true,
+        });
+    } catch (error) {
+      console.warn("[Kickstiny] Could not seek the recording", error);
       setError("Recording unavailable.");
     }
+  };
+  const seekBy = (delta) => {
+    if (timeline) seek(timeline.position + delta);
   };
 
   const goLive = () => playerRef.current?.goLive();
@@ -105,5 +142,13 @@ export function useRewind(core, livestreamId) {
     setPlaybackRate(rate);
   };
 
-  return { timeline, error, seek, goLive, playbackRate, changePlaybackRate };
+  return {
+    timeline,
+    error,
+    seek,
+    seekBy,
+    goLive,
+    playbackRate,
+    changePlaybackRate,
+  };
 }

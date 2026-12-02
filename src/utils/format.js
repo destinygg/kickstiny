@@ -14,13 +14,19 @@ export function formatPlaybackRate(rate) {
   return rate === 1 ? "Normal" : `${rate}×`;
 }
 
+// Kick sends UTC times as "YYYY-MM-DD HH:mm:ss"; full ISO strings also parse.
+// Returns milliseconds since the epoch, or NaN.
+export function parseKickTime(value) {
+  if (typeof value !== "string") return NaN;
+  const kickTime = Date.parse(value.replace(" ", "T") + "Z");
+  return Number.isFinite(kickTime) ? kickTime : Date.parse(value);
+}
+
 export function formatUptime(startTime) {
   if (!startTime) return null;
 
   try {
-    // Convert "YYYY-MM-DD HH:mm:ss" format to ISO format for reliable parsing
-    const isoTime = startTime.replace(" ", "T");
-    const start = new Date(isoTime + "Z");
+    const start = new Date(parseKickTime(startTime));
 
     if (isNaN(start.getTime())) {
       console.warn("[Kickstiny] Invalid start time format", startTime);

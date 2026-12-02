@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 
 export function usePlaybackControl(core) {
   const [isPlaying, setIsPlaying] = useState(
-    () => core.getState() === "Playing",
+    () => typeof core.getState === "function" && core.getState() === "Playing",
   );
 
   const handlePlayPause = useCallback(() => {

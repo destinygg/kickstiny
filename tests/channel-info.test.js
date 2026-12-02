@@ -182,3 +182,42 @@ test("channel discovery backs off while offline, up to 15 minutes", async (t) =>
     assert.equal(infoRequests, before + 1, `no retry at ${delay}s`);
   }
 });
+
+test("channel info notices a broadcast restarting or ending while live", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const broadcasts = [
+    { ...channel, livestream: { id: 42, viewer_count: 100 } },
+    { ...channel, livestream: { id: 43, viewer_count: 5 } },
+    { ...channel, livestream: null },
+  ];
+  let infoRequests = 0;
+  const viewerUrls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.endsWith("/info")) {
+      return response(broadcasts[Math.min(infoRequests++, 2)]);
+    }
+    viewerUrls.push(url);
+    return response([{ viewers: 7 }]);
+  });
+
+  const view = await mountChannelInfo(t);
+  assert.equal(view.state().livestreamId, 42);
+  await act(async () => t.mock.timers.tick(5 * 60000 - 1));
+  assert.equal(infoRequests, 1);
+  await act(async () => t.mock.timers.tick(1));
+  assert.equal(view.state().livestreamId, 43);
+  assert.equal(viewerUrls.at(-1), "https://kick.com/current-viewers?ids[]=43");
+
+  await act(async () => t.mock.timers.tick(5 * 60000));
+  assert.deepEqual(view.state(), {
+    username: "lonerbox",
+    viewerCount: null,
+    uptime: null,
+    livestreamId: null,
+  });
+  const viewerRequests = viewerUrls.length;
+  await act(async () => t.mock.timers.tick(60000));
+  assert.equal(viewerUrls.length, viewerRequests);
+  // Offline again, so back to checking every minute at first.
+  assert.equal(infoRequests, 4);
+});

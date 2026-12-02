@@ -6,12 +6,24 @@ export function useKeyboardControls({
   onMuteToggle,
   onFullscreenToggle,
   onSeekBy,
+  barRef,
   container,
   showControls,
 }) {
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.defaultPrevented) return;
+      const target = event.target;
+      // The settings menu renders into the bar once it exists; check for it
+      // directly too in case it opened before then.
+      const inMenu = Boolean(target.closest?.("[data-radix-menu-content]"));
+      const inControls = inMenu || Boolean(barRef.current?.contains(target));
+
+      // A key one of our sliders or menus handled is activity in the bar, not
+      // a shortcut. A key another script on the page cancelled still counts.
+      if (event.defaultPrevented && inControls) {
+        showControls();
+        return;
+      }
 
       // Prevent default behavior for these keys
       const key = event.key.toLowerCase();
@@ -35,7 +47,15 @@ export function useKeyboardControls({
         case "arrowleft":
         case "arrowright":
           // Leave modified arrows (e.g. Alt+Left for history) to the browser.
-          if (!onSeekBy || event.altKey || event.ctrlKey || event.metaKey)
+          // The settings menu doesn't handle left and right, but they still
+          // mean navigating it, not seeking.
+          if (
+            !onSeekBy ||
+            inMenu ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey
+          )
             break;
           event.preventDefault();
           showControls();
@@ -53,6 +73,7 @@ export function useKeyboardControls({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [
+    barRef,
     container,
     onPlayPause,
     onMuteToggle,

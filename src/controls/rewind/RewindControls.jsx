@@ -11,12 +11,35 @@ function timestamp(seconds) {
   return `${hours}:${minutes}:${String(total % 60).padStart(2, "0")}`;
 }
 
-export default function RewindControls({ timeline, error, seek, goLive }) {
+// Only the primary button drags. A right-click, or Ctrl+click on a Mac, opens
+// the context menu, which can swallow the release.
+const isDragPress = (event) => event.button === 0 && !event.ctrlKey;
+
+// Keys that step the thumb, as Radix maps them for a left-to-right slider.
+const STEP_KEYS = {
+  ArrowLeft: -1,
+  ArrowDown: -1,
+  PageDown: -10,
+  ArrowRight: 1,
+  ArrowUp: 1,
+  PageUp: 10,
+};
+
+export default function RewindControls({
+  timeline,
+  error,
+  seek,
+  seekBy,
+  goLive,
+}) {
   const [preview, setPreview] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [hover, setHover] = useState(null);
   const thumbRef = useRef(null);
   const hoverRef = useRef(null);
+  // Whether the current press moved the thumb, so a press that didn't can't
+  // seek to wherever playback has advanced since it began.
+  const movedRef = useRef(false);
   if (!timeline || timeline.end <= 0) return null;
 
   const max = timelineMax(timeline.end);
@@ -50,6 +73,24 @@ export default function RewindControls({ timeline, error, seek, goLive }) {
   // it can't keep a hidden bar on screen; mice keep it for arrow keys.
   const releaseTouchFocus = (event) => {
     if (event.pointerType !== "mouse") thumbRef.current?.blur();
+  };
+
+  const endPress = (event) => {
+    setDragging(false);
+    setPreview(null);
+    releaseTouchFocus(event);
+  };
+
+  // Radix snaps keyboard steps to the grid, so a step from a playback position
+  // between grid points could move anywhere from half a step to one and a
+  // half. Step exactly from the current position instead.
+  const stepWithKeys = (event) => {
+    const steps = STEP_KEYS[event.key];
+    if (!steps) return;
+    event.preventDefault();
+    // As in Radix, Shift turns an arrow step into ten.
+    const multiplier = event.shiftKey && !event.key.startsWith("Page") ? 10 : 1;
+    seekBy(steps * multiplier * SEEK_STEP);
   };
 
   // The slider max is rounded up past the end, so clamp what it reports.
@@ -89,25 +130,36 @@ export default function RewindControls({ timeline, error, seek, goLive }) {
             max={max}
             step={SEEK_STEP}
             value={[position]}
-            onPointerDownCapture={() => {
+            onPointerDownCapture={(event) => {
+              if (!isDragPress(event)) return;
+              movedRef.current = false;
               setPreview(null);
               setDragging(true);
+            }}
+            // Cancelling here skips Radix's handler, so the press doesn't drag.
+            onPointerDown={(event) => {
+              if (!isDragPress(event)) event.preventDefault();
             }}
             onPointerUp={(event) => {
               setDragging(false);
               releaseTouchFocus(event);
             }}
-            onValueChange={([value]) => setPreview(value)}
+            onValueChange={([value]) => {
+              movedRef.current = true;
+              setPreview(value);
+            }}
             onValueCommit={([value]) => {
-              seek(value);
+              // Radix commits whenever the value differs from the one at the
+              // press, which playback alone changes during a press.
+              if (!dragging || movedRef.current) seek(value);
               setDragging(false);
             }}
             onPointerCancel={(event) => {
-              setDragging(false);
-              setPreview(null);
+              endPress(event);
               setHover(null);
-              releaseTouchFocus(event);
             }}
+            // Also ends a press whose release never arrived.
+            onLostPointerCapture={endPress}
             onPointerMove={trackHover}
             onPointerLeave={() => setHover(null)}
           >
@@ -132,6 +184,7 @@ export default function RewindControls({ timeline, error, seek, goLive }) {
               className="slider__thumb"
               aria-label="Rewind current broadcast"
               aria-valuetext={`${timestamp(position)} of ${timestamp(timeline.end)}`}
+              onKeyDown={stepWithKeys}
             >
               {dragging && (
                 <span className="rewind-controls__preview" aria-hidden="true">

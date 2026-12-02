@@ -2,6 +2,10 @@ import { useState, useEffect } from "react";
 import { fetchChannelInfo, fetchViewerCount } from "../../utils/api.js";
 import { formatUptime, extractUsernameFromUrl } from "../../utils/format.js";
 
+// While live, check the channel this often to notice the broadcast ending or
+// restarting under a new id.
+const LIVE_REFRESH = 5 * 60000;
+
 export function useChannelInfo() {
   const [username, setUsername] = useState(null);
   const [viewerCount, setViewerCount] = useState(null);
@@ -23,7 +27,25 @@ export function useChannelInfo() {
       retry = setTimeout(loadChannelInfo, retryDelay);
       retryDelay = Math.min(retryDelay * 2, 15 * 60000);
     };
+    let currentLivestreamId = null;
     let viewerCountInterval;
+
+    const updateViewerCount = async (livestreamId) => {
+      try {
+        const viewers = await fetchViewerCount(livestreamId, abort.signal);
+        if (
+          !abort.signal.aborted &&
+          livestreamId === currentLivestreamId &&
+          viewers !== null
+        ) {
+          setViewerCount(viewers);
+        }
+      } catch (error) {
+        if (!abort.signal.aborted) {
+          console.error("[Kickstiny] Error fetching viewer count", error);
+        }
+      }
+    };
 
     const loadChannelInfo = async () => {
       try {
@@ -34,35 +56,30 @@ export function useChannelInfo() {
           setUsername(data.user.username);
         }
 
-        const livestreamId = data.livestream?.id;
-        setLivestreamId(livestreamId ?? null);
+        const livestream = data.livestream?.id ? data.livestream : null;
+        const livestreamId = livestream?.id ?? null;
+        if (livestreamId !== currentLivestreamId) {
+          // The broadcast started, ended, or restarted.
+          currentLivestreamId = livestreamId;
+          clearInterval(viewerCountInterval);
+          setLivestreamId(livestreamId);
+          setViewerCount(livestream?.viewer_count ?? null);
+          setStartTime(livestream?.start_time || null);
+          if (livestreamId) {
+            updateViewerCount(livestreamId);
+            viewerCountInterval = setInterval(
+              () => updateViewerCount(livestreamId),
+              60000,
+            );
+          }
+        }
         if (!livestreamId) {
           scheduleRetry();
           return;
         }
-        if (data.livestream.viewer_count !== undefined) {
-          setViewerCount(data.livestream.viewer_count);
-        }
-        if (data.livestream.start_time) {
-          setStartTime(data.livestream.start_time);
-        }
 
-        const updateViewerCount = async () => {
-          try {
-            const viewers = await fetchViewerCount(livestreamId, abort.signal);
-            if (!abort.signal.aborted && viewers !== null) {
-              setViewerCount(viewers);
-            }
-          } catch (error) {
-            if (!abort.signal.aborted) {
-              console.error("[Kickstiny] Error fetching viewer count", error);
-            }
-          }
-        };
-
-        updateViewerCount();
-
-        viewerCountInterval = setInterval(updateViewerCount, 60000);
+        retryDelay = 60000;
+        retry = setTimeout(loadChannelInfo, LIVE_REFRESH);
       } catch (error) {
         if (!abort.signal.aborted) {
           console.error("[Kickstiny] Error fetching channel info", error);
@@ -81,7 +98,10 @@ export function useChannelInfo() {
   }, []);
 
   useEffect(() => {
-    if (!startTime) return;
+    if (!startTime) {
+      setUptime(null);
+      return;
+    }
 
     const updateUptime = () => setUptime(formatUptime(startTime));
     updateUptime();
