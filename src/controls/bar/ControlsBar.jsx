@@ -43,10 +43,8 @@ export default function ControlsBar({
     onFullscreenToggle: handleFullscreenToggle,
     // Focused sliders handle their own arrows and mark the event handled, so
     // this only runs when the keypress isn't meant for another control.
-    onSeekBy:
-      rewind.timeline && !rewind.error
-        ? (delta) => rewind.seek(rewind.timeline.position + delta)
-        : null,
+    onSeekBy: rewind.timeline && !rewind.error ? rewind.seekBy : null,
+    barRef,
     container: videoContainer,
     showControls,
   });
