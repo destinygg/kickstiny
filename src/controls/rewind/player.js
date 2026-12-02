@@ -6,16 +6,6 @@ const LIVE_EDGE = 2;
 // land as little as half a step behind, which must still be outside LIVE_EDGE.
 export const SEEK_STEP = 5;
 
-// A recording that is still growing can stall short of its end: the player may
-// hold back from the newest segments, and without a known duration the end is
-// only an estimate. Buffering this close to the end, without moving, for
-// STALL_CHECKS checks in a row therefore also counts as caught up. Stalls in the
-// first SEEK_GRACE checks after a seek don't count, as the seek may still be
-// loading.
-const STALL_WINDOW = 60;
-const STALL_CHECKS = 5;
-const SEEK_GRACE = 10;
-
 // The slider snaps every value, including its max, to the step grid. Rounding
 // the max up keeps "dragged all the way right" at or past the end, which seek()
 // clamps and treats as live, instead of snapping it up to 2.5s short.
@@ -38,9 +28,6 @@ export function createRewindPlayer(core, source, reloadLive, onError) {
   let returningLive = false;
   // A seek target picked before the recording's real duration was known.
   let pendingTarget = null;
-  let checksSinceSeek = 0;
-  let lastPosition = null;
-  let stalledChecks = 0;
 
   const goLive = () => {
     if (returningLive) return;
@@ -66,13 +53,6 @@ export function createRewindPlayer(core, source, reloadLive, onError) {
     }
   };
 
-  const seekTo = (target) => {
-    core.seekTo(target);
-    checksSinceSeek = 0;
-    lastPosition = null;
-    stalledChecks = 0;
-  };
-
   return {
     get rewound() {
       return rewound;
@@ -86,12 +66,7 @@ export function createRewindPlayer(core, source, reloadLive, onError) {
     checkCatchUp(fallbackEnd) {
       if (!rewound || returningLive) return;
       holdEnded();
-      checksSinceSeek++;
-      if (core.isSeeking() || core.isPaused()) {
-        lastPosition = null;
-        stalledChecks = 0;
-        return;
-      }
+      if (core.isSeeking() || core.isPaused()) return;
 
       const duration = recordingDuration(core.getDuration());
       if (pendingTarget !== null && duration !== null) {
@@ -100,28 +75,19 @@ export function createRewindPlayer(core, source, reloadLive, onError) {
         // The estimated end ran past the recording, so the seek landed at its
         // end, where it would count as caught up. Step back from the end.
         if (target >= duration - LIVE_EDGE) {
-          seekTo(Math.max(0, duration - SEEK_STEP));
+          core.seekTo(Math.max(0, duration - SEEK_STEP));
           core.play();
           return;
         }
       }
 
+      // Kick's recording reports its duration and grows as it refreshes, and
+      // playback at a higher speed reaches its end while still Playing.
       const last = duration ?? fallbackEnd;
-      const position = core.getPosition();
-      const state = core.getState();
-      if (state === "Playing" && position >= last - LIVE_EDGE) {
-        goLive();
-        return;
-      }
-
-      const frozen =
-        (state === "Buffering" || state === "Playing") &&
-        lastPosition !== null &&
-        Math.abs(position - lastPosition) < 0.1;
-      lastPosition = position;
-      stalledChecks =
-        frozen && checksSinceSeek > SEEK_GRACE ? stalledChecks + 1 : 0;
-      if (stalledChecks >= STALL_CHECKS && position >= last - STALL_WINDOW)
+      if (
+        core.getState() === "Playing" &&
+        core.getPosition() >= last - LIVE_EDGE
+      )
         goLive();
     },
     // `end` is the end of the timeline the viewer sees. Returns whether
@@ -150,7 +116,7 @@ export function createRewindPlayer(core, source, reloadLive, onError) {
         core.load(source);
       }
       pendingTarget = duration === null ? target : null;
-      seekTo(target);
+      core.seekTo(target);
       if (!wasPaused) core.play();
       return true;
     },

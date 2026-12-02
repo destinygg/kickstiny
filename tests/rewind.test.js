@@ -531,56 +531,6 @@ test("a seek inside the recording is left alone once its duration is known", () 
   player.dispose();
 });
 
-// Plays the recording for `seconds` checks, moving `rate` seconds per check.
-function play(player, core, seconds, rate, fallbackEnd) {
-  for (let i = 0; i < seconds; i++) {
-    core.position += rate;
-    player.checkCatchUp(fallbackEnd);
-  }
-}
-
-test("stalling near the end of the recording counts as caught up", () => {
-  const core = fakeCore();
-  core.duration = 1000;
-  let live = 0;
-  const player = createRewindPlayer(
-    core,
-    "recording",
-    () => live++,
-    () => {},
-  );
-  player.seek(950, 1000);
-  core.seeking = false;
-  core.position = 950;
-  // Catching up at 2× until the player stops short of the end.
-  play(player, core, 20, 2, 1000);
-  assert.equal(core.position, 990);
-  core.state = "Buffering";
-  play(player, core, 4, 0, 1000);
-  assert.equal(live, 0);
-  play(player, core, 1, 0, 1000);
-  assert.equal(live, 1);
-});
-
-test("stalls far from the end, or just after a seek, do not return live", () => {
-  const core = fakeCore();
-  core.duration = 1000;
-  const player = createRewindPlayer(core, "recording", assert.fail, () => {});
-  player.seek(100, 1000);
-  core.seeking = false;
-  core.position = 100;
-  core.state = "Buffering";
-  play(player, core, 30, 0, 1000);
-
-  // A seek near the end may take a while to load.
-  player.seek(990, 1000);
-  core.seeking = false;
-  core.position = 990;
-  play(player, core, 10, 0, 1000);
-  assert.equal(player.rewound, true);
-  player.dispose();
-});
-
 test("Ended listeners Kick adds during replay are held back, then restored once", () => {
   const core = fakeCore();
   const emitter = core.emitter.emitter;
