@@ -4,10 +4,26 @@ import { usePreferences } from "../usePreferences.js";
 const AUTO_QUALITY = { label: "Auto", value: "auto" };
 const BEST_QUALITY = { label: "Best", value: "best" };
 
+// Highest bitrate first, so "best" can take the first entry
+function sortQualities(qualities) {
+  return [...qualities].sort((a, b) => b.bitrate - a.bitrate);
+}
+
+// The player only announces its qualities once, so read them directly in case
+// that message went out before the controls mounted
+function readQualities(core) {
+  try {
+    const qualities = core.getQualities?.();
+    return qualities?.length ? sortQualities(qualities) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function useQualitySelector(core) {
   const { savedQuality, setSavedQuality } = usePreferences();
   const [selectedQuality, setSelectedQuality] = useState(AUTO_QUALITY);
-  const [qualities, setQualities] = useState([]);
+  const [qualities, setQualities] = useState(() => readQualities(core));
 
   const handleQualityChange = useCallback(
     (value) => {
@@ -64,9 +80,7 @@ export function useQualitySelector(core) {
 
       if (arg?.key === "qualities") {
         if (arg.value?.length) {
-          // defensive to ensure "best" functionality, `arg.value` should already be sorted
-          const sorted = [...arg.value].sort((a, b) => b.bitrate - a.bitrate);
-          setQualities(sorted);
+          setQualities(sortQualities(arg.value));
         }
         return;
       }
@@ -87,6 +101,14 @@ export function useQualitySelector(core) {
     };
 
     core.worker.addEventListener("message", handler);
+
+    // Catch qualities announced between the first render and subscribing
+    setQualities((current) => {
+      if (current.length) return current;
+      const fresh = readQualities(core);
+      return fresh.length ? fresh : current;
+    });
+
     return () => {
       core.worker.removeEventListener("message", handler);
     };
