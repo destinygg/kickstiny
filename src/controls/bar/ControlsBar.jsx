@@ -24,6 +24,7 @@ export default function ControlsBar({
   showControls,
   clickToPlayPause,
   onClickToPlayChange,
+  onSettingsOpenChange,
   volume,
   isMuted,
   handleVolumeChange,
@@ -95,6 +96,7 @@ export default function ControlsBar({
               shouldShow={shouldShow}
               clickToPlayPause={clickToPlayPause}
               onClickToPlayChange={onClickToPlayChange}
+              onOpenChange={onSettingsOpenChange}
               showPlaybackSpeed={Boolean(
                 rewind.timeline?.rewound && !rewind.error,
               )}

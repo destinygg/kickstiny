@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { Settings } from "lucide-react";
@@ -17,6 +17,7 @@ export default function SettingsButton({
   shouldShow,
   clickToPlayPause,
   onClickToPlayChange,
+  onOpenChange,
   showPlaybackSpeed,
   playbackRate,
   onPlaybackRateChange,
@@ -30,6 +31,10 @@ export default function SettingsButton({
     navigateToSpeed,
     SETTINGS_CONSTANTS: { MENU_MAIN, MENU_QUALITY, MENU_SPEED },
   } = useSettings(shouldShow);
+
+  useEffect(() => {
+    onOpenChange?.(isOpen);
+  }, [isOpen, onOpenChange]);
 
   const { selectedQuality, qualityOptions, handleQualityChange } =
     useQualitySelector(core);
