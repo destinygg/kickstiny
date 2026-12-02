@@ -30,19 +30,31 @@ export async function fetchViewerCount(livestreamId, signal) {
   return null;
 }
 
+// Kick's video lists no longer include recording URLs, so ask its playback API,
+// which returns the current broadcast's recording as its "dvr" stream.
 export async function fetchCurrentRecording(username, livestreamId, signal) {
+  const { livestream } = await fetchChannelInfo(username, signal);
+  // The playback API identifies broadcasts by their vod_id.
+  if (livestream?.id !== livestreamId || !livestream.vod_id) return null;
+
   const response = await fetch(
-    `https://kick.com/api/v2/channels/${username}/videos`,
-    // Kick caches this list for hours, including before a recording appears.
-    { signal, cache: "no-store" },
+    `https://web.kick.com/api/v1/stream/${livestream.vod_id}/playback`,
+    {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      // Kick's player describes itself here, but only these objects are
+      // required.
+      body: JSON.stringify({
+        video_player: { player: {} },
+        video_session: {},
+        user_session: {},
+      }),
+    },
   );
   if (!response.ok)
     throw new Error(`Recording request failed: ${response.status}`);
 
-  const videos = await response.json();
-  return (
-    videos.find(
-      (video) => video.id === livestreamId && video.is_live && video.source,
-    ) ?? null
-  );
+  const source = (await response.json()).playback_url?.dvr;
+  return source ? { source, start_time: livestream.start_time } : null;
 }
