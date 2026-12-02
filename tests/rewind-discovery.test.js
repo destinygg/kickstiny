@@ -6,7 +6,27 @@ import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { useRewind } from "../src/controls/rewind/useRewind.js";
 
-async function mountRewind(t) {
+function fakeCore() {
+  const emitter = new EventEmitter();
+  const calls = [];
+  return {
+    emitter: { emitter },
+    calls,
+    addEventListener: (event, listener) => emitter.on(event, listener),
+    removeEventListener: (event, listener) => emitter.off(event, listener),
+    getDuration: () => Infinity,
+    getPosition: () => 0,
+    getState: () => "Playing",
+    isPaused: () => false,
+    isSeeking: () => false,
+    load: (source) => calls.push(["load", source]),
+    play: () => {},
+    seekTo: (seconds) => calls.push(["seek", seconds]),
+    setPlaybackRate: () => {},
+  };
+}
+
+async function mountRewind(t, { core = fakeCore(), livestreamId = 42 } = {}) {
   const dom = new JSDOM("<div id='root'></div>", {
     url: "https://player.kick.com/lonerbox",
   });
@@ -25,20 +45,7 @@ async function mountRewind(t) {
     });
   }
 
-  const emitter = new EventEmitter();
-  const core = {
-    emitter: { emitter },
-    isSeeking: () => false,
-    getDuration: () => Infinity,
-    getPosition: () => 0,
-  };
   const root = createRoot(document.getElementById("root"));
-  function RewindProbe() {
-    useRewind(core, 42);
-    return null;
-  }
-  await act(async () => root.render(React.createElement(RewindProbe)));
-
   let mounted = true;
   const unmount = async () => {
     if (!mounted) return;
@@ -53,8 +60,26 @@ async function mountRewind(t) {
       else delete globalThis[name];
     }
   });
-  return { unmount };
+
+  let rewind;
+  function RewindProbe({ livestreamId }) {
+    rewind = useRewind(core, livestreamId);
+    return null;
+  }
+  const render = (id) =>
+    act(async () =>
+      root.render(React.createElement(RewindProbe, { livestreamId: id })),
+    );
+  await render(livestreamId);
+  return { core, rewind: () => rewind, render, unmount };
 }
+
+const recording = (id, start_time = "2026-12-01 17:00:00") => ({
+  id,
+  is_live: true,
+  source: `${id}.m3u8`,
+  start_time,
+});
 
 test("recording discovery backs off when no recording appears, up to 15 minutes", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
@@ -96,4 +121,101 @@ test("recording discovery failures back off the same way", async (t) => {
   assert.equal(requests, 2, "retried again after only 60s");
   await act(async () => t.mock.timers.tick(60000));
   assert.equal(requests, 3);
+});
+
+test("a recording with an unreadable start time is reported and retried", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const warnings = t.mock.method(console, "warn", () => {});
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    return {
+      ok: true,
+      json: async () => [
+        recording(42, requests === 1 ? "yesterday" : "2026-12-01T17:00:00Z"),
+      ],
+    };
+  });
+
+  const view = await mountRewind(t);
+  assert.equal(view.rewind().timeline, null);
+  assert.equal(warnings.mock.callCount(), 1);
+  assert.deepEqual(warnings.mock.calls[0].arguments.slice(1), ["yesterday"]);
+  await act(async () => t.mock.timers.tick(60000));
+  assert.equal(requests, 2);
+  assert.notEqual(view.rewind().timeline, null);
+});
+
+test("rewind is skipped when Kick's player lacks a method it needs", async (t) => {
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    return { ok: true, json: async () => [recording(42)] };
+  });
+  const core = fakeCore();
+  delete core.setPlaybackRate;
+  const view = await mountRewind(t, { core });
+  assert.equal(requests, 0);
+  assert.equal(view.rewind().timeline, null);
+});
+
+test("while live, a new or ended broadcast replaces the timeline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const requested = [];
+  t.mock.method(globalThis, "fetch", async () => {
+    requested.push(requested.length);
+    return { ok: true, json: async () => [recording(42), recording(43)] };
+  });
+
+  const view = await mountRewind(t);
+  assert.equal(view.rewind().timeline.rewound, false);
+  await view.render(43);
+  assert.equal(requested.length, 2);
+  assert.notEqual(view.rewind().timeline, null);
+
+  await view.render(null);
+  assert.equal(view.rewind().timeline, null);
+  await act(async () => t.mock.timers.tick(900000));
+  assert.equal(requested.length, 2);
+});
+
+test("a rewind stays on its broadcast when a new one starts", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    return { ok: true, json: async () => [recording(42), recording(43)] };
+  });
+
+  const view = await mountRewind(t);
+  await act(async () => view.rewind().seek(60));
+  assert.deepEqual(view.core.calls, [
+    ["load", "42.m3u8"],
+    ["seek", 60],
+  ]);
+  await view.render(43);
+  await view.render(null);
+  assert.equal(requests, 1);
+  assert.equal(view.rewind().timeline.rewound, true);
+});
+
+test("seeking by a step moves exactly that far from the current position", async (t) => {
+  t.mock.timers.enable({
+    apis: ["setTimeout", "setInterval", "Date"],
+    now: Date.parse("2026-12-01T18:00:00Z"),
+  });
+  t.mock.method(globalThis, "fetch", async () => ({
+    ok: true,
+    json: async () => [recording(42)],
+  }));
+
+  const view = await mountRewind(t);
+  const end = view.rewind().timeline.end;
+  assert.equal(end, 3600 - 30);
+  await act(async () => view.rewind().seekBy(-5));
+  await act(async () => view.rewind().seekBy(-5));
+  assert.deepEqual(view.core.calls.slice(1), [
+    ["seek", end - 5],
+    ["seek", end - 10],
+  ]);
 });
