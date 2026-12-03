@@ -98,6 +98,10 @@ export default function RewindControls({
     dragging ? (preview ?? timeline.position) : timeline.position,
     timeline.end,
   );
+  // While live, pin the thumb to the far right. The end grows every second
+  // but the max only moves in whole steps, so end / max would creep and jump.
+  const pinnedLive = !timeline.rewound && !(dragging && preview !== null);
+  const sliderValue = pinnedLive ? max : position;
   return (
     <div className="rewind-controls">
       {error ? (
@@ -129,7 +133,7 @@ export default function RewindControls({
             min={0}
             max={max}
             step={SEEK_STEP}
-            value={[position]}
+            value={[sliderValue]}
             onPointerDownCapture={(event) => {
               if (!isDragPress(event)) return;
               movedRef.current = false;
