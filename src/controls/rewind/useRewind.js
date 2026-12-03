@@ -5,6 +5,11 @@ import { createRewindPlayer, recordingDuration } from "./player.js";
 
 const reloadLive = () => window.location.reload();
 
+// How far the recording's end trails the time since the broadcast started.
+// Measured at 0-13s across channels, rising between playlist updates; a seek
+// past the real end still steps back from it (see checkCatchUp).
+const RECORDING_LAG = 10;
+
 const CORE_METHODS = [
   "addEventListener",
   "removeEventListener",
@@ -84,8 +89,10 @@ export function useRewind(core, livestreamId) {
         );
         playerRef.current = player;
         const update = () => {
-          // The recording trails the live feed; Kick also leaves a 30s margin.
-          const available = Math.max(0, (Date.now() - startedAt) / 1000 - 30);
+          const available = Math.max(
+            0,
+            (Date.now() - startedAt) / 1000 - RECORDING_LAG,
+          );
           player.checkCatchUp(available);
           const duration = player.rewound
             ? recordingDuration(core.getDuration())

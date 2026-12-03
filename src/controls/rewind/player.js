@@ -6,6 +6,10 @@ const LIVE_EDGE = 2;
 // land as little as half a step behind, which must still be outside LIVE_EDGE.
 export const SEEK_STEP = 5;
 
+// IVS treats a seek to exactly 0 in a growing recording as a seek to its live
+// edge, so the start of the recording is sought just after 0.
+export const RECORDING_START = 0.1;
+
 // The slider snaps every value, including its max, to the step grid. Rounding
 // the max up keeps "dragged all the way right" at or past the end, which seek()
 // clamps and treats as live, instead of snapping it up to 2.5s short.
@@ -75,7 +79,7 @@ export function createRewindPlayer(core, source, reloadLive, onError) {
         // The estimated end ran past the recording, so the seek landed at its
         // end, where it would count as caught up. Step back from the end.
         if (target >= duration - LIVE_EDGE) {
-          core.seekTo(Math.max(0, duration - SEEK_STEP));
+          core.seekTo(Math.max(RECORDING_START, duration - SEEK_STEP));
           core.play();
           return;
         }
@@ -96,7 +100,7 @@ export function createRewindPlayer(core, source, reloadLive, onError) {
       const wasPaused = core.isPaused();
       const duration = rewound ? recordingDuration(core.getDuration()) : null;
       const last = duration ?? end;
-      const target = Math.max(0, Math.min(seconds, last));
+      const target = Math.max(RECORDING_START, Math.min(seconds, last));
       if (!Number.isFinite(target)) return false;
 
       // Seeking to the very end can restart the recording (seen on iOS), and

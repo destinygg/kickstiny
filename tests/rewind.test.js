@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import {
   createRewindPlayer,
+  RECORDING_START,
   SEEK_STEP,
   timelineMax,
   recordingDuration,
@@ -140,7 +141,7 @@ test("seeks to the timeline end return live, using the recording duration or the
     assert.equal(player.seek(last - 3, 150), true);
     assert.deepEqual(core.calls.at(-2), ["seek", last - 3]);
     assert.equal(player.seek(-30, 150), true);
-    assert.deepEqual(core.calls.at(-2), ["seek", 0]);
+    assert.deepEqual(core.calls.at(-2), ["seek", RECORDING_START]);
 
     const calls = core.calls.length;
     assert.equal(player.seek(last - 1, 150), false);
@@ -581,4 +582,21 @@ test("a failure to reset the speed still returns live, once", () => {
     console.warn = warn;
   }
   assert.equal(reloads, 1);
+});
+
+test("seeking to the start of the broadcast never asks IVS for 0", () => {
+  // IVS plays a growing recording from its live edge when asked for 0.
+  const core = fakeCore();
+  const player = createRewindPlayer(core, "recording", assert.fail, () => {});
+  assert.equal(player.seek(0, 600), true);
+  assert.deepEqual(core.calls, [
+    ["load", "recording"],
+    ["seek", RECORDING_START],
+    ["play"],
+  ]);
+  core.seeking = false;
+  core.duration = 600;
+  assert.equal(player.seek(0, 600), true);
+  assert.deepEqual(core.calls.at(-2), ["seek", RECORDING_START]);
+  player.dispose();
 });

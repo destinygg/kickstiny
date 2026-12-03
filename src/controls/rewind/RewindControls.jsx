@@ -2,14 +2,12 @@ import React, { useRef, useState } from "react";
 import * as Slider from "@radix-ui/react-slider";
 import clsx from "clsx";
 import Button from "../../components/Button.jsx";
+import { formatTimestamp as timestamp } from "../../utils/format.js";
 import { SEEK_STEP, timelineMax } from "./player.js";
 
-function timestamp(seconds) {
-  const total = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = String(Math.floor(total / 60) % 60).padStart(2, "0");
-  return `${hours}:${minutes}:${String(total % 60).padStart(2, "0")}`;
-}
+// How close the bubble arrow's center may come to the bubble's edge: half the
+// arrow's 10px width plus the 6px corner radius, as Tooltip.scss draws them.
+const ARROW_INSET = 11;
 
 // Only the primary button drags. A right-click, or Ctrl+click on a Mac, opens
 // the context menu, which can swallow the release.
@@ -58,10 +56,12 @@ export default function RewindControls({
       Math.round((ratio * max) / SEEK_STEP) * SEEK_STEP,
       timeline.end,
     );
-    // Keep the bubble inside the slider at either end, with its arrow still
-    // under the pointer.
+    // Keep the bubble over the slider at either end, with its arrow still
+    // under the pointer. The arrow has to stay clear of the bubble's rounded
+    // corners, so near an end the bubble overhangs the slider by that much,
+    // which the controls' padding leaves room for.
     const pointer = ratio * rect.width;
-    const half = (hoverRef.current?.offsetWidth ?? 0) / 2;
+    const half = (hoverRef.current?.offsetWidth ?? 0) / 2 - ARROW_INSET;
     const x = Math.min(
       Math.max(pointer, half),
       Math.max(half, rect.width - half),
@@ -109,7 +109,7 @@ export default function RewindControls({
           <span className="rewind-controls__error" role="status">
             {error}
           </span>
-          {/* Phones hide the channel name, so offer the way back here too. */}
+          {/* Narrow screens hide the clock, so offer the way back here too. */}
           <Button
             variant="secondary"
             size="small"
@@ -197,7 +197,6 @@ export default function RewindControls({
               )}
             </Slider.Thumb>
           </Slider.Root>
-          <span className="rewind-controls__time">{timestamp(position)}</span>
         </>
       )}
     </div>

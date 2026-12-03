@@ -7,33 +7,10 @@
   gap: dgg.$space-2;
 
   &__username {
-    border: 0;
-    padding: 0;
-    background: none;
-    color: inherit;
-    cursor: default;
     font: dgg.$mono-200-bold;
     display: flex;
     align-items: center;
     gap: dgg.$space-1;
-
-    &:focus-visible {
-      outline: 2px solid currentColor;
-      outline-offset: 4px;
-    }
-
-    &--rewound {
-      color: dgg.$semantic-foreground-subtle;
-      cursor: pointer;
-
-      &:hover {
-        color: dgg.$semantic-foreground-default;
-      }
-
-      .channel-info__live-dot {
-        background-color: dgg.$semantic-foreground-subtle;
-      }
-    }
   }
 
   &__username-text {
@@ -56,6 +33,22 @@
     display: flex;
     align-items: center;
     gap: dgg.$space-1;
+  }
+
+  &__time--rewound {
+    border: 0;
+    padding: 0;
+    background: none;
+    cursor: pointer;
+
+    &:hover {
+      color: dgg.$semantic-foreground-default;
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 4px;
+    }
   }
 }
 
