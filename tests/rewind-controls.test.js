@@ -159,3 +159,37 @@ test("losing the pointer capture ends a press whose release never came", async (
   await view.dispatch(view.track(), "lostpointercapture");
   assert.equal(view.dragging(), false);
 });
+
+test("the hover bubble's arrow stays under it at either end of the timeline", async (t) => {
+  await mountTimeline(t, rewound);
+  const slider = document.querySelector(".rewind-controls__slider");
+  slider.getBoundingClientRect = () => ({ left: 0, width: 300 });
+  const hoverAt = (clientX) =>
+    act(async () =>
+      slider.dispatchEvent(
+        new window.PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX,
+        }),
+      ),
+    );
+  const bubble = () => document.querySelector(".rewind-controls__hover");
+
+  // The bubble is measured once it exists; jsdom has no layout, so fake it.
+  await hoverAt(150);
+  Object.defineProperty(bubble(), "offsetWidth", { value: 60 });
+  const placement = () => [
+    bubble().style.left,
+    bubble().style.getPropertyValue("--arrow-offset"),
+  ];
+
+  await hoverAt(150);
+  assert.deepEqual(placement(), ["150px", "0px"]);
+  // At either end the bubble overhangs the slider, keeping its arrow 11px
+  // (half its width plus the corner radius) inside the bubble's edge.
+  await hoverAt(0);
+  assert.deepEqual(placement(), ["19px", "-19px"]);
+  await hoverAt(300);
+  assert.deepEqual(placement(), ["281px", "19px"]);
+});

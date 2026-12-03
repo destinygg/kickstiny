@@ -5,6 +5,10 @@ import Button from "../../components/Button.jsx";
 import { formatTimestamp as timestamp } from "../../utils/format.js";
 import { SEEK_STEP, timelineMax } from "./player.js";
 
+// How close the bubble arrow's center may come to the bubble's edge: half the
+// arrow's 10px width plus the 6px corner radius, as Tooltip.scss draws them.
+const ARROW_INSET = 11;
+
 // Only the primary button drags. A right-click, or Ctrl+click on a Mac, opens
 // the context menu, which can swallow the release.
 const isDragPress = (event) => event.button === 0 && !event.ctrlKey;
@@ -52,10 +56,12 @@ export default function RewindControls({
       Math.round((ratio * max) / SEEK_STEP) * SEEK_STEP,
       timeline.end,
     );
-    // Keep the bubble inside the slider at either end, with its arrow still
-    // under the pointer.
+    // Keep the bubble over the slider at either end, with its arrow still
+    // under the pointer. The arrow has to stay clear of the bubble's rounded
+    // corners, so near an end the bubble overhangs the slider by that much,
+    // which the controls' padding leaves room for.
     const pointer = ratio * rect.width;
-    const half = (hoverRef.current?.offsetWidth ?? 0) / 2;
+    const half = (hoverRef.current?.offsetWidth ?? 0) / 2 - ARROW_INSET;
     const x = Math.min(
       Math.max(pointer, half),
       Math.max(half, rect.width - half),
