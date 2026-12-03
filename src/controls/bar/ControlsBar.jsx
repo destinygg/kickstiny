@@ -12,6 +12,7 @@ import KickButton from "../watch/KickButton.jsx";
 import ChannelInfo from "../info/ChannelInfo.jsx";
 import RewindControls from "../rewind/RewindControls.jsx";
 import { useRewind } from "../rewind/useRewind.js";
+import { formatTimestamp } from "../../utils/format.js";
 
 export default function ControlsBar({
   core,
@@ -37,6 +38,13 @@ export default function ControlsBar({
   );
   const { username, viewerCount, uptime, livestreamId } = useChannelInfo();
   const rewind = useRewind(core, livestreamId);
+  const rewound = Boolean(rewind.timeline?.rewound || rewind.error);
+  // One clock: how long the broadcast has run, or, while rewound, how far into
+  // it playback is, so both count from the start of the stream.
+  const time =
+    rewind.timeline?.rewound && !rewind.error
+      ? formatTimestamp(rewind.timeline.position)
+      : uptime;
 
   useKeyboardControls({
     onPlayPause: handlePlayPause,
@@ -83,8 +91,8 @@ export default function ControlsBar({
             <ChannelInfo
               username={username}
               viewerCount={viewerCount}
-              uptime={uptime}
-              rewound={Boolean(rewind.timeline?.rewound || rewind.error)}
+              time={time}
+              rewound={rewound}
               onGoLive={rewind.goLive}
             />
           </div>

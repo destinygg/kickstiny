@@ -22,6 +22,14 @@ export function parseKickTime(value) {
   return Number.isFinite(kickTime) ? kickTime : Date.parse(value);
 }
 
+// Formats seconds as h:mm:ss, e.g. "2:34:15".
+export function formatTimestamp(seconds) {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = String(Math.floor(total / 60) % 60).padStart(2, "0");
+  return `${hours}:${minutes}:${String(total % 60).padStart(2, "0")}`;
+}
+
 export function formatUptime(startTime) {
   if (!startTime) return null;
 
@@ -40,16 +48,7 @@ export function formatUptime(startTime) {
       return null;
     }
 
-    const totalSeconds = Math.floor(diffMs / 1000);
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-
-    // Format as h:mm:ss (e.g., "2:34:15")
-    const paddedMinutes = String(minutes).padStart(2, "0");
-    const paddedSeconds = String(seconds).padStart(2, "0");
-
-    return `${hours}:${paddedMinutes}:${paddedSeconds}`;
+    return formatTimestamp(diffMs / 1000);
   } catch (error) {
     console.error("[Kickstiny] Error formatting uptime", error, startTime);
     return null;

@@ -8,7 +8,7 @@ import ControlsTooltip from "../ControlsTooltip.jsx";
 export default function ChannelInfo({
   username,
   viewerCount,
-  uptime,
+  time,
   rewound,
   onGoLive,
 }) {
@@ -46,10 +46,10 @@ export default function ChannelInfo({
           <NumberFlow value={viewerCount} />
         </span>
       )}
-      {uptime != null && (
+      {time != null && (
         <span className="channel-info__meta">
           <Clock size={12} strokeWidth={3} />
-          {uptime}
+          {time}
         </span>
       )}
     </span>

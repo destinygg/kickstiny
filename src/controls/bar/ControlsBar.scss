@@ -84,12 +84,6 @@
     min-width: 0;
   }
 
-  &__time {
-    min-width: 7ch;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
   &__preview {
     display: none;
   }
@@ -118,10 +112,6 @@
 }
 
 @media (max-width: 560px) {
-  .rewind-controls__time {
-    display: none;
-  }
-
   .rewind-controls__slider {
     height: 2.5rem;
 

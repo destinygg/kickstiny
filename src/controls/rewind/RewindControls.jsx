@@ -2,14 +2,8 @@ import React, { useRef, useState } from "react";
 import * as Slider from "@radix-ui/react-slider";
 import clsx from "clsx";
 import Button from "../../components/Button.jsx";
+import { formatTimestamp as timestamp } from "../../utils/format.js";
 import { SEEK_STEP, timelineMax } from "./player.js";
-
-function timestamp(seconds) {
-  const total = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = String(Math.floor(total / 60) % 60).padStart(2, "0");
-  return `${hours}:${minutes}:${String(total % 60).padStart(2, "0")}`;
-}
 
 // Only the primary button drags. A right-click, or Ctrl+click on a Mac, opens
 // the context menu, which can swallow the release.
@@ -197,7 +191,6 @@ export default function RewindControls({
               )}
             </Slider.Thumb>
           </Slider.Root>
-          <span className="rewind-controls__time">{timestamp(position)}</span>
         </>
       )}
     </div>
