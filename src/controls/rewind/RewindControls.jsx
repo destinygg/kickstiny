@@ -103,7 +103,7 @@ export default function RewindControls({
           <span className="rewind-controls__error" role="status">
             {error}
           </span>
-          {/* Phones hide the channel name, so offer the way back here too. */}
+          {/* Narrow screens hide the clock, so offer the way back here too. */}
           <Button
             variant="secondary"
             size="small"
