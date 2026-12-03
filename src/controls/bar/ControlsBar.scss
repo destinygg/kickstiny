@@ -5,7 +5,6 @@
 .controls-bar {
   display: flex;
   flex-direction: column;
-  gap: dgg.$space-1;
   background-color: dgg.$semantic-background-surface;
   border-radius: dgg.$semantic-radii-small;
   padding: dgg.$space-1;
@@ -76,7 +75,9 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding-inline: dgg.$space-2;
+  // The buttons below are padded around their icons, so with no gap above them
+  // and this padding the seek bar sits about midway between the edge and icons.
+  padding: dgg.$space-1 dgg.$space-2 0;
   font-size: 0.75rem;
 
   &__slider {
