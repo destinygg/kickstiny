@@ -46,7 +46,7 @@ export default function ChannelInfo({
               </button>
             </Tooltip.Trigger>
             <Tooltip.Portal>
-              <ControlsTooltip>Go to live</ControlsTooltip>
+              <ControlsTooltip sideOffset={4}>Go to live</ControlsTooltip>
             </Tooltip.Portal>
           </Tooltip.Root>
         ) : (
