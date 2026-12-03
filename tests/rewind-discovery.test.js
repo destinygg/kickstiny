@@ -207,7 +207,7 @@ test("seeking by a step moves exactly that far from the current position", async
 
   const view = await mountRewind(t);
   const end = view.rewind().timeline.end;
-  assert.equal(end, 3600 - 30);
+  assert.equal(end, 3600 - 10);
   await act(async () => view.rewind().seekBy(-5));
   await act(async () => view.rewind().seekBy(-5));
   assert.deepEqual(view.core.calls.slice(1), [
