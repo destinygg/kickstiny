@@ -63,8 +63,8 @@ export function useVolumeControl(core) {
 
   useEffect(() => {
     const handler = (event) => {
-      // Re-apply initial volume after the player is ready, after Kick sets it
-      // to their default of 0.6. Respect muted=true in URL (embed hosts that pass ?muted=true).
+      // Restore the saved volume on Ready, after Kick sets its default.
+      // The slider may already show the saved value, so update the player here.
       if (
         !hasAppliedInitialVolume.current &&
         event.data?.arg?.key === "state" &&
@@ -72,14 +72,13 @@ export function useVolumeControl(core) {
       ) {
         console.debug("[Kickstiny] Re-applying saved volume");
         hasAppliedInitialVolume.current = true;
-        if (urlMuted) {
-          core.setVolume(normalizeVolume(savedVolume));
-          core.setMuted(true);
-          setVolume(savedVolume);
-          setIsMuted(true);
-        } else {
-          handleVolumeChange(savedVolume);
-        }
+        const initialVolume = clampVolume(savedVolume);
+        // Embed hosts can request muted startup with ?muted=true.
+        const initialMuted = urlMuted || initialVolume === 0;
+        core.setVolume(normalizeVolume(initialVolume));
+        core.setMuted(initialMuted);
+        setVolume(initialVolume);
+        setIsMuted(initialMuted);
       }
 
       if (event.data?.arg?.key === "muted") {
@@ -95,7 +94,7 @@ export function useVolumeControl(core) {
     return () => {
       core.worker.removeEventListener("message", handler);
     };
-  }, [core, savedVolume, isMuted, handleVolumeChange, urlMuted]);
+  }, [core, savedVolume, isMuted, urlMuted]);
 
   return {
     volume,
