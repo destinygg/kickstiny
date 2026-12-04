@@ -58,11 +58,12 @@ async function mountControls(t, { savedVolume, muted = false } = {}) {
       return controls;
     },
     async ready() {
+      await this.report("state", "Ready");
+    },
+    async report(key, value) {
       await act(() => {
         core.worker.dispatchEvent(
-          new MessageEvent("message", {
-            data: { arg: { key: "state", value: "Ready" } },
-          }),
+          new MessageEvent("message", { data: { arg: { key, value } } }),
         );
       });
     },
@@ -122,4 +123,82 @@ test("later Ready events leave the adjusted volume alone", async (t) => {
   assert.equal(player.controls.volume, 42);
   assert.equal(player.core.setVolume.mock.callCount(), 0);
   assert.equal(player.core.setMuted.mock.callCount(), 0);
+});
+
+// Kick sets the player to 60% and unmutes it when the page narrows to 768px
+// or less, e.g. when the window is dragged to a monitor with other scaling.
+test("a volume reset by Kick is undone", async (t) => {
+  const player = await mountControls(t, { savedVolume: 20 });
+  await player.ready();
+  player.core.setVolume.mock.resetCalls();
+
+  await player.report("volume", 0.6000000238418579);
+
+  assert.deepEqual(player.core.setVolume.mock.calls[0].arguments, [0.2]);
+  assert.equal(player.controls.volume, 20);
+});
+
+test("the player echoing the current volume leaves it alone", async (t) => {
+  const player = await mountControls(t, { savedVolume: 20 });
+  await player.ready();
+  await act(() => player.controls.handleVolumeChange(37));
+  player.core.setVolume.mock.resetCalls();
+
+  await player.report("volume", 0.3700000047683716);
+
+  assert.equal(player.core.setVolume.mock.callCount(), 0);
+});
+
+test("volume reports before Ready leave the player alone", async (t) => {
+  const player = await mountControls(t, { savedVolume: 20 });
+
+  await player.report("volume", 0.6);
+
+  assert.equal(player.core.setVolume.mock.callCount(), 0);
+});
+
+test("an unmute by Kick is undone", async (t) => {
+  const player = await mountControls(t, { savedVolume: 20 });
+  await player.ready();
+  await act(() => player.controls.handleMuteToggle());
+  player.core.setMuted.mock.resetCalls();
+
+  await player.report("muted", false);
+
+  assert.deepEqual(player.core.setMuted.mock.calls[0].arguments, [true]);
+  assert.equal(player.controls.isMuted, true);
+  assert.equal(player.controls.volume, 0);
+});
+
+test("a mute forced by the player is shown and kept", async (t) => {
+  const player = await mountControls(t, { savedVolume: 20 });
+  await player.ready();
+  player.core.setMuted.mock.resetCalls();
+
+  await player.report("muted", true);
+  assert.equal(player.controls.isMuted, true);
+
+  await player.report("muted", false);
+  assert.deepEqual(player.core.setMuted.mock.calls[0].arguments, [true]);
+  assert.equal(player.controls.isMuted, true);
+});
+
+test("a stale muted echo after unmuting is ignored", async (t) => {
+  const player = await mountControls(t, { savedVolume: 20 });
+  let playerMuted = false;
+  player.core.isMuted = () => playerMuted;
+  player.core.setMuted.mock.mockImplementation((muted) => {
+    playerMuted = muted;
+  });
+  await player.ready();
+  await act(() => player.controls.handleMuteToggle());
+  await act(() => player.controls.handleMuteToggle());
+  player.core.setMuted.mock.resetCalls();
+
+  await player.report("muted", true);
+  await player.report("muted", false);
+
+  assert.equal(player.core.setMuted.mock.callCount(), 0);
+  assert.equal(player.controls.isMuted, false);
+  assert.equal(player.controls.volume, 20);
 });
