@@ -17,17 +17,28 @@ function getUrlMuted() {
   }
 }
 
+// The player reports volume as a 32-bit float, so 0.2 comes back as 0.2000000029.
+const VOLUME_TOLERANCE = 0.001;
+
 export function useVolumeControl(core) {
   const { savedVolume, setSavedVolume } = usePreferences();
   const urlMuted = getUrlMuted();
   const [volume, setVolume] = useState(savedVolume);
   const [isMuted, setIsMuted] = useState(urlMuted);
   const hasAppliedInitialVolume = useRef(false);
+  // What the player should be set to. Kick resets the player to 60% and
+  // unmutes it when the page narrows to 768px or less (e.g. when the window
+  // moves to a monitor with different scaling), so the player is put back to
+  // these values whenever it reports something else.
+  const targetVolume = useRef(clampVolume(savedVolume));
+  const targetMuted = useRef(urlMuted);
 
   const handleVolumeChange = useCallback(
     (newVolume) => {
       const clampedVolume = clampVolume(newVolume);
       if (clampedVolume === volume) return;
+      targetVolume.current = clampedVolume;
+      targetMuted.current = clampedVolume === 0;
       setVolume(clampedVolume);
       setSavedVolume(clampedVolume);
       core.setVolume(normalizeVolume(clampedVolume));
@@ -56,6 +67,7 @@ export function useVolumeControl(core) {
   );
 
   const handleMuteToggle = useCallback(() => {
+    targetMuted.current = !isMuted;
     setVolume(isMuted ? savedVolume : 0);
     setIsMuted(!isMuted);
     core.setMuted(!isMuted);
@@ -75,14 +87,43 @@ export function useVolumeControl(core) {
         const initialVolume = clampVolume(savedVolume);
         // Embed hosts can request muted startup with ?muted=true.
         const initialMuted = urlMuted || initialVolume === 0;
+        targetVolume.current = initialVolume;
+        targetMuted.current = initialMuted;
         core.setVolume(normalizeVolume(initialVolume));
         core.setMuted(initialMuted);
         setVolume(initialVolume);
         setIsMuted(initialMuted);
       }
 
+      if (
+        hasAppliedInitialVolume.current &&
+        event.data?.arg?.key === "volume" &&
+        Math.abs(event.data.arg.value - normalizeVolume(targetVolume.current)) >
+          VOLUME_TOLERANCE
+      ) {
+        console.debug("[Kickstiny] Restoring volume changed by the player");
+        core.setVolume(normalizeVolume(targetVolume.current));
+      }
+
       if (event.data?.arg?.key === "muted") {
-        const newMuted = event.data.arg.value;
+        // The message can be an echo of an earlier change, so prefer the
+        // player's current state when it is available.
+        const newMuted =
+          typeof core.isMuted === "function"
+            ? core.isMuted()
+            : event.data.arg.value;
+        if (
+          hasAppliedInitialVolume.current &&
+          !newMuted &&
+          targetMuted.current
+        ) {
+          // Only Kickstiny unmutes on purpose; undo Kick's unmute.
+          console.debug("[Kickstiny] Restoring mute changed by the player");
+          core.setMuted(true);
+          return;
+        }
+        // The browser can mute the player itself, e.g. when autoplay is blocked.
+        targetMuted.current = newMuted;
         if (newMuted !== isMuted) {
           setIsMuted(newMuted);
           setVolume(newMuted ? 0 : savedVolume);
