@@ -52,7 +52,7 @@
   }
 }
 
-@media (max-width: 840px) {
+@container kickstiny (max-width: 840px) {
   .channel-info {
     &__meta {
       display: none;
@@ -60,7 +60,7 @@
   }
 }
 
-@media (max-width: 560px) {
+@container kickstiny (max-width: 560px) {
   .channel-info {
     display: none;
   }

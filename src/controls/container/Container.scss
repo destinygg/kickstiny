@@ -4,6 +4,9 @@
   position: absolute;
   inset: 0;
   z-index: 1000;
+  // The player is letterboxed inside the page, so breakpoints must follow
+  // its width rather than the viewport's.
+  container: kickstiny / inline-size;
 
   .controls-bar {
     position: absolute;

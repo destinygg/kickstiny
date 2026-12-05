@@ -19,7 +19,7 @@
   }
 }
 
-@media (max-width: 410px) {
+@container kickstiny (max-width: 410px) {
   .volume-controls {
     .slider {
       display: none !important;
