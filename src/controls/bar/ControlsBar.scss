@@ -25,6 +25,13 @@
     }
   }
 
+  // Chrome's default focus ring is blue with a white edge, which looks like two
+  // rings on the dark bar.
+  .button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+
   &__row {
     display: flex;
     align-items: center;
